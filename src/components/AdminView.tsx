@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { AdminOverview, DeveloperProfile } from '../types/miningwebs.ts';
 import { Avatar, VerifiedIcon, formatRelativeTime } from './Avatar.tsx';
-import { authFetch } from '../lib/firebase.ts';
+import { authFetch } from '../lib/auth.ts';
 
 interface AdminViewProps {
   currentUser: DeveloperProfile | null;

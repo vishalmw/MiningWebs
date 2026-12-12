@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   Bell,
   Bookmark,
@@ -18,7 +17,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiFetch, auth, authFetch, logOut, signInWithGoogle } from './lib/firebase.ts';
+import {
+  apiFetch,
+  authFetch,
+  signOutAccount,
+  subscribeAuth,
+  type AuthSessionUser,
+} from './lib/auth.ts';
 import type {
   CommunityItem,
   DeveloperProfile,
@@ -38,6 +43,7 @@ import { MessagesView } from './components/MessagesView.tsx';
 import { ProfileView } from './components/ProfileView.tsx';
 import { AdminView } from './components/AdminView.tsx';
 import { MembershipModal } from './components/MembershipModal.tsx';
+import { AuthModal } from './components/AuthModal.tsx';
 
 type NavSection =
   | 'feed'
@@ -61,6 +67,18 @@ const TRENDING_TAGS = [
   'webhooks',
 ];
 
+async function readJsonSafe<T = Record<string, unknown>>(res: Response): Promise<T | null> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return null;
+  }
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -75,7 +93,7 @@ export default function App() {
   const [selectedProfileUsername, setSelectedProfileUsername] = useState<string>('arjun_zoho');
   const [messagePartnerId, setMessagePartnerId] = useState<number | null>(null);
 
-  const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(null);
   const [currentUser, setCurrentUser] = useState<DeveloperProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
@@ -116,10 +134,10 @@ export default function App() {
     }
   }, [darkMode]);
 
-  // Firebase auth subscription
+  // Auth subscription (Supabase Auth)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFbUser(user);
+    const unsub = subscribeAuth(async (user) => {
+      setSessionUser(user);
       if (!user) {
         setCurrentUser(null);
         setNotificationsList([]);
@@ -128,8 +146,8 @@ export default function App() {
       }
       try {
         const res = await authFetch('/api/me');
-        const data = await res.json();
-        if (res.ok && data.user) {
+        const data = await readJsonSafe<{ user?: DeveloperProfile }>(res);
+        if (res.ok && data?.user) {
           setCurrentUser(data.user);
         }
       } catch (err) {
@@ -153,24 +171,24 @@ export default function App() {
       ]);
 
       if (storiesRes.ok) {
-        const d = await storiesRes.json();
-        setStories(d.stories || []);
+        const d = await readJsonSafe<{ stories?: StoryItem[] }>(storiesRes);
+        if (d) setStories(d.stories || []);
       }
       if (commRes.ok) {
-        const d = await commRes.json();
-        setCommunities(d.communities || []);
+        const d = await readJsonSafe<{ communities?: CommunityItem[] }>(commRes);
+        if (d) setCommunities(d.communities || []);
       }
       if (jobsRes.ok) {
-        const d = await jobsRes.json();
-        setJobs(d.jobs || []);
+        const d = await readJsonSafe<{ jobs?: JobItem[] }>(jobsRes);
+        if (d) setJobs(d.jobs || []);
       }
       if (usersRes.ok) {
-        const d = await usersRes.json();
-        setDevelopers(d.users || []);
+        const d = await readJsonSafe<{ users?: DeveloperProfile[] }>(usersRes);
+        if (d) setDevelopers(d.users || []);
       }
       if (skillsRes.ok) {
-        const d = await skillsRes.json();
-        setSkillsList(d.skills || []);
+        const d = await readJsonSafe<{ skills?: SkillItem[] }>(skillsRes);
+        if (d) setSkillsList(d.skills || []);
       }
     } catch {
       setErrorBanner('Unable to load community data. Please refresh in a moment.');
@@ -181,7 +199,7 @@ export default function App() {
     if (!authLoading) {
       loadWorkspaceData();
     }
-  }, [authLoading, fbUser, loadWorkspaceData]);
+  }, [authLoading, sessionUser, loadWorkspaceData]);
 
   // Load notifications when authenticated
   const loadNotifications = useCallback(async () => {
@@ -215,7 +233,12 @@ export default function App() {
         params.set('communityId', String(activeCommunity.id));
       }
       const res = await apiFetch(`/api/feed?${params.toString()}`);
-      const data = await res.json();
+      const data = await readJsonSafe<{ posts?: PostItem[]; error?: string }>(res);
+      if (!data) {
+        throw new Error(
+          'API server did not return JSON. Verify Vercel deployment and Supabase DATABASE_URL.',
+        );
+      }
       if (!res.ok) throw new Error(data.error || 'Could not load feed');
       setPosts(data.posts || []);
     } catch (err) {
@@ -223,7 +246,7 @@ export default function App() {
     } finally {
       setLoadingPosts(false);
     }
-  }, [section, feedTab, searchQuery, activeTag, activeCommunity, fbUser]);
+  }, [section, feedTab, searchQuery, activeTag, activeCommunity, sessionUser]);
 
   useEffect(() => {
     if (!authLoading) {
@@ -231,21 +254,12 @@ export default function App() {
     }
   }, [authLoading, loadFeed]);
 
-  async function handleGoogleSignIn() {
-    try {
-      await signInWithGoogle();
-      setAuthModalOpen(false);
-      showToast('Signed in to MiningWebs.');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in cancelled or failed.';
-      if (!msg.includes('popup-closed')) {
-        showToast(msg);
-      }
-    }
+  function handleOpenAuth() {
+    setAuthModalOpen(true);
   }
 
   async function handleSignOut() {
-    await logOut();
+    await signOutAccount();
     setCurrentUser(null);
     if (section === 'admin' || section === 'bookmarks' || section === 'notifications') {
       setSection('feed');
@@ -393,10 +407,10 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={handleGoogleSignIn}
+                onClick={handleOpenAuth}
                 className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                Sign in with Google
+                Sign In
               </button>
             )}
           </div>
@@ -507,10 +521,10 @@ export default function App() {
                 </p>
                 <button
                   type="button"
-                  onClick={handleGoogleSignIn}
+                  onClick={handleOpenAuth}
                   className="w-full py-2 px-3 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 cursor-pointer"
                 >
-                  Continue with Google
+                  Sign In / Register
                 </button>
               </div>
             )}
@@ -861,14 +875,14 @@ export default function App() {
               {!currentUser ? (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
                   <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Sign in with Google to access your saved posts and scripts.
+                    Sign in to access your saved posts and scripts.
                   </p>
                   <button
                     type="button"
-                    onClick={handleGoogleSignIn}
+                    onClick={handleOpenAuth}
                     className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
                   >
-                    Sign in with Google
+                    Sign In
                   </button>
                 </div>
               ) : loadingPosts ? (
@@ -944,10 +958,10 @@ export default function App() {
                   </p>
                   <button
                     type="button"
-                    onClick={handleGoogleSignIn}
+                    onClick={handleOpenAuth}
                     className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
                   >
-                    Sign in with Google
+                    Sign In
                   </button>
                 </div>
               ) : notificationsList.length === 0 ? (
@@ -1210,40 +1224,12 @@ export default function App() {
         })}
       </nav>
 
-      {/* Sign-in Prompt Modal */}
+      {/* Sign-in / Register Modal (Supabase Email + Google OAuth) */}
       {authModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
-          onClick={() => setAuthModalOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                Sign in to MiningWebs
-              </h2>
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Sign in with your Google account to publish posts and Deluge scripts, follow peers, apply for jobs, and send direct messages.
-            </p>
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors cursor-pointer"
-            >
-              Continue with Google
-            </button>
-          </div>
-        </div>
+        <AuthModal
+          onClose={() => setAuthModalOpen(false)}
+          onSuccess={(msg) => showToast(msg)}
+        />
       )}
 
       {/* New Post Modal */}

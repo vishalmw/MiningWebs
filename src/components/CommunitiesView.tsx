@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowRight, Plus, Users, X } from 'lucide-react';
 import type { CommunityItem, DeveloperProfile } from '../types/miningwebs.ts';
 import { ResilientImage } from './Avatar.tsx';
-import { authFetch } from '../lib/firebase.ts';
+import { authFetch } from '../lib/auth.ts';
 
 interface CommunitiesViewProps {
   communities: CommunityItem[];

@@ -12,7 +12,7 @@ import {
 import type { DeveloperProfile, PostItem, SkillItem } from '../types/miningwebs.ts';
 import { Avatar, ResilientImage, VerifiedIcon } from './Avatar.tsx';
 import { PostCard } from './PostCard.tsx';
-import { apiFetch, authFetch } from '../lib/firebase.ts';
+import { apiFetch, authFetch } from '../lib/auth.ts';
 
 interface ProfileViewProps {
   username: string;

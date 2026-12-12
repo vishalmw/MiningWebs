@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { CommentItem, DeveloperProfile, PostItem } from '../types/miningwebs.ts';
 import { Avatar, ResilientImage, VerifiedIcon, formatRelativeTime } from './Avatar.tsx';
-import { apiFetch, authFetch } from '../lib/firebase.ts';
+import { apiFetch, authFetch } from '../lib/auth.ts';
 
 interface PostCardProps {
   post: PostItem;

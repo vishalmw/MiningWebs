@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Briefcase, CheckCircle2, Plus, Search, X } from 'lucide-react';
 import type { DeveloperProfile, JobItem } from '../types/miningwebs.ts';
 import { formatRelativeTime } from './Avatar.tsx';
-import { authFetch } from '../lib/firebase.ts';
+import { authFetch } from '../lib/auth.ts';
 
 interface JobsViewProps {
   jobs: JobItem[];

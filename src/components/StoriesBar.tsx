@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Code2, Plus, X } from 'lucide-react';
 import type { DeveloperProfile, StoryItem } from '../types/miningwebs.ts';
 import { Avatar, ResilientImage, VerifiedIcon, formatRelativeTime } from './Avatar.tsx';
-import { authFetch } from '../lib/firebase.ts';
+import { authFetch } from '../lib/auth.ts';
 
 interface StoriesBarProps {
   stories: StoryItem[];

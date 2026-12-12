@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 import type { DeveloperProfile } from '../types/miningwebs.ts';
-import { authFetch } from '../lib/firebase.ts';
+import { authFetch } from '../lib/auth.ts';
 
 interface MembershipModalProps {
   currentUser: DeveloperProfile | null;

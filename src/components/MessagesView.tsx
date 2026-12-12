@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { MessageSquare, Send } from 'lucide-react';
 import type { DeveloperProfile, DirectMessage, MessageThread } from '../types/miningwebs.ts';
 import { Avatar, VerifiedIcon, formatRelativeTime } from './Avatar.tsx';
-import { authFetch } from '../lib/firebase.ts';
+import { authFetch } from '../lib/auth.ts';
 
 interface MessagesViewProps {
   currentUser: DeveloperProfile | null;

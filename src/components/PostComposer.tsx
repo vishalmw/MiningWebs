@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Code2, FileText, HelpCircle, Image as ImageIcon, MessageSquareText, X } from 'lucide-react';
 import type { CommunityItem, DeveloperProfile, PostItem } from '../types/miningwebs.ts';
 import { Avatar } from './Avatar.tsx';
-import { authFetch } from '../lib/firebase.ts';
+import { authFetch } from '../lib/auth.ts';
 
 interface PostComposerProps {
   currentUser: DeveloperProfile | null;

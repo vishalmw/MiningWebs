@@ -1,9 +1,37 @@
 import type { Request, Response, NextFunction } from 'express';
-import type { DecodedIdToken } from 'firebase-admin/auth';
-import { adminAuth } from '../lib/firebase-admin.ts';
+import { getSupabaseAdmin } from '../lib/supabase-admin.js';
+
+export interface VerifiedAuthUser {
+  uid: string;
+  email?: string;
+  name?: string;
+  picture?: string;
+}
 
 export interface AuthRequest extends Request {
-  user?: DecodedIdToken;
+  user?: VerifiedAuthUser;
+}
+
+async function verifyBearerToken(token: string): Promise<VerifiedAuthUser> {
+  const supabaseAdmin = getSupabaseAdmin();
+  const { data, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !data.user) {
+    throw new Error(error?.message || 'Invalid Supabase session token');
+  }
+
+  const meta = data.user.user_metadata || {};
+  return {
+    uid: data.user.id,
+    email: data.user.email ?? undefined,
+    name:
+      (typeof meta.full_name === 'string' && meta.full_name) ||
+      (typeof meta.name === 'string' && meta.name) ||
+      undefined,
+    picture:
+      (typeof meta.avatar_url === 'string' && meta.avatar_url) ||
+      (typeof meta.picture === 'string' && meta.picture) ||
+      undefined,
+  };
 }
 
 export const requireAuth = async (
@@ -24,11 +52,11 @@ export const requireAuth = async (
   }
 
   try {
-    req.user = await adminAuth.verifyIdToken(token);
+    req.user = await verifyBearerToken(token);
     next();
     return;
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
+    console.error('Supabase token verification failed:', error);
     res.status(401).json({ error: 'Unauthorized: Invalid or expired session.' });
     return;
   }
@@ -44,7 +72,7 @@ export const optionalAuth = async (
     const token = authHeader.slice('Bearer '.length).trim();
     if (token) {
       try {
-        req.user = await adminAuth.verifyIdToken(token);
+        req.user = await verifyBearerToken(token);
       } catch {
         // Invalid token falls back to unauthenticated public read
       }
