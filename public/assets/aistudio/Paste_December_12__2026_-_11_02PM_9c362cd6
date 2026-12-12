@@ -1,0 +1,1436 @@
+# MININGWEBS
+## Complete Technical Architecture & Development Specification
+
+**Project:** MiningWebs Developer Social Network  
+**Document Type:** Software Architecture & Technical Requirements Document  
+**Version:** 1.0  
+**Status:** Proposed Architecture  
+**Initial Audience:** Zoho Developers and Software Professionals  
+**Platform:** Web Application (Mobile-ready architecture)
+
+---
+
+# 1. Project Overview
+
+## 1.1 Introduction
+
+MiningWebs is a developer-focused social networking platform where software developers, Zoho developers, programmers, technical writers and technology professionals can connect, share knowledge, publish technical content and build their professional identities.
+
+The platform will combine features inspired by professional networking websites, social media platforms and developer communities.
+
+Users will be able to:
+
+- Register and create developer profiles.
+- Publish technical posts and articles.
+- Share images, videos and code snippets.
+- Create 24-hour stories.
+- Like, comment and share posts.
+- Follow other developers.
+- Join technology communities.
+- Participate in technical discussions.
+- Share software development news.
+- Create professional portfolios.
+- Discover developer jobs and freelance opportunities.
+- Communicate through direct messages.
+
+The initial focus will be the Zoho developer ecosystem, with future expansion to React, Node.js, Python, AI, APIs and other technologies.
+
+## 1.2 Project Objectives
+
+1. Build an independent developer social network.
+2. Create a central platform for technical knowledge sharing.
+3. Allow developers to showcase their experience and projects.
+4. Connect developers with companies and recruiters.
+5. Create opportunities for affiliate marketing and software partnerships.
+6. Generate revenue through subscriptions, advertisements and marketplace services.
+7. Support future Android and iOS applications.
+
+## 1.3 Target Users
+
+| User Type | Description |
+|---|---|
+| Developer | Software developers and programmers |
+| Zoho Developer | Zoho CRM, Creator and Deluge professionals |
+| Technical Writer | Developers publishing technical articles |
+| Content Creator | Developers sharing images and videos |
+| Recruiter | Companies hiring developers |
+| Company | Organizations sharing opportunities |
+| Moderator | Community content moderator |
+| Administrator | Platform administrator |
+
+# 2. Technology Stack
+
+The following technology stack is the approved architecture for the initial implementation.
+
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Frontend | Next.js | Website and user interface |
+| UI Styling | Tailwind CSS | Responsive design |
+| Backend | NestJS | Business logic and APIs |
+| ORM | Prisma | Database access |
+| Database | PostgreSQL | Persistent application data |
+| Authentication | Supabase Auth | User authentication |
+| Cache | Redis | Caching and temporary data |
+| Background Jobs | BullMQ | Asynchronous processing |
+| Media Storage | S3-compatible storage | Images, videos and files |
+| API Documentation | Swagger / OpenAPI | API documentation |
+| Validation | Zod / class-validator | Input validation |
+| Deployment | Docker | Application containers |
+| Reverse Proxy | Nginx | HTTP routing and SSL |
+| Monitoring | Sentry | Error monitoring |
+| Analytics | PostHog | Product analytics |
+
+## 2.1 Architecture Decision
+
+Use a modular monolith for the first version.
+
+The frontend and backend will be separate applications, but the backend will contain modular business domains.
+
+Avoid microservices during the MVP stage.
+
+This approach reduces infrastructure complexity while allowing individual modules to be separated later.
+
+# 3. System Architecture
+
+## 3.1 High-Level Architecture
+
+User Browser / Future Mobile Application
+
+↓
+
+Next.js Frontend
+
+↓
+
+NestJS REST API
+
+↓
+
+Authentication Guard – Supabase Auth
+
+↓
+
+Authorization and Business Logic
+
+↓
+
+Prisma ORM
+
+↓
+
+PostgreSQL Database
+
+Additional infrastructure:
+
+- Redis for caching and background job coordination.
+- BullMQ for background processing.
+- S3-compatible storage for media.
+- CDN for static and media delivery.
+- WebSockets for real-time messaging and notifications.
+
+## 3.2 System Components
+
+### Frontend
+
+Next.js will handle:
+
+- Website routing.
+- Authentication screens.
+- Developer profiles.
+- News feeds.
+- Post creation.
+- Stories and video interfaces.
+- Community pages.
+- Messaging interfaces.
+- Admin dashboard.
+
+### Backend
+
+NestJS will handle:
+
+- Authentication token verification.
+- Authorization.
+- User management.
+- Post management.
+- Social interactions.
+- Feed generation.
+- Media upload authorization.
+- Notifications.
+- Messaging.
+- Jobs and subscriptions.
+- Administrative operations.
+
+### Database
+
+PostgreSQL will be the primary relational database.
+
+Prisma will handle:
+
+- Database models.
+- Migrations.
+- Relationships.
+- Query operations.
+- Transactions.
+
+### Cache
+
+Redis will be used for:
+
+- Feed caching.
+- Rate limiting.
+- Temporary data.
+- Online presence.
+- Background job coordination.
+- Frequently accessed data.
+
+### Storage
+
+S3-compatible storage will contain:
+
+- Profile pictures.
+- Cover pictures.
+- Post images.
+- Story images.
+- Videos.
+- Documents.
+- Video thumbnails.
+
+The database will store media metadata and object keys, not binary files.
+
+# 4. Application Folder Structure
+
+Recommended monorepo structure:
+
+```text
+miningwebs/
+│
+├── apps/
+│   │
+│   ├── web/
+│   │   ├── app/
+│   │   │   ├── (auth)/
+│   │   │   │   ├── login/
+│   │   │   │   ├── register/
+│   │   │   │   ├── forgot-password/
+│   │   │   │   └── verify-email/
+│   │   │   │
+│   │   │   ├── (main)/
+│   │   │   │   ├── feed/
+│   │   │   │   ├── explore/
+│   │   │   │   ├── stories/
+│   │   │   │   ├── notifications/
+│   │   │   │   ├── messages/
+│   │   │   │   ├── communities/
+│   │   │   │   ├── jobs/
+│   │   │   │   └── settings/
+│   │   │   │
+│   │   │   ├── profile/[username]/
+│   │   │   ├── post/[id]/
+│   │   │   ├── admin/
+│   │   │   ├── layout.tsx
+│   │   │   └── page.tsx
+│   │   │
+│   │   ├── components/
+│   │   ├── hooks/
+│   │   ├── services/
+│   │   ├── lib/
+│   │   ├── types/
+│   │   └── public/
+│   │
+│   ├── api/
+│   │   └── src/
+│   │       ├── auth/
+│   │       ├── users/
+│   │       ├── profiles/
+│   │       ├── skills/
+│   │       ├── follows/
+│   │       ├── posts/
+│   │       ├── comments/
+│   │       ├── likes/
+│   │       ├── shares/
+│   │       ├── bookmarks/
+│   │       ├── hashtags/
+│   │       ├── stories/
+│   │       ├── media/
+│   │       ├── feed/
+│   │       ├── communities/
+│   │       ├── notifications/
+│   │       ├── messaging/
+│   │       ├── search/
+│   │       ├── jobs/
+│   │       ├── subscriptions/
+│   │       ├── moderation/
+│   │       ├── admin/
+│   │       └── common/
+│   │
+│   └── mobile/
+│       └── React Native application (future)
+│
+├── packages/
+│   ├── database/
+│   ├── types/
+│   ├── validation/
+│   ├── shared/
+│   └── ui/
+│
+├── prisma/
+│   ├── schema.prisma
+│   ├── migrations/
+│   └── seed.ts
+│
+├── workers/
+│   ├── media-worker/
+│   ├── notification-worker/
+│   └── feed-worker/
+│
+├── infrastructure/
+│   ├── docker/
+│   ├── nginx/
+│   ├── monitoring/
+│   └── deployment/
+│
+├── docker-compose.yml
+├── package.json
+└── README.md
+```
+
+# 5. Database Architecture
+
+## 5.1 Database Technology
+
+Database: PostgreSQL  
+ORM: Prisma  
+Authentication provider: Supabase Auth
+
+The application database will be hosted in the Supabase PostgreSQL project initially.
+
+Use a dedicated application schema or the `public` schema for application entities.
+
+The application user table will reference the Supabase Auth user ID.
+
+Do not duplicate password information in the application database.
+
+## 5.2 Database Modules
+
+| Module | Tables |
+|---|---|
+| Authentication | Supabase-managed auth users |
+| Users | users, profiles, user_settings |
+| Skills | skills, user_skills |
+| Social | follows, user_blocks, user_mutes |
+| Posts | posts, post_media |
+| Engagement | likes, comments, shares, bookmarks |
+| Hashtags | hashtags, post_hashtags |
+| Stories | stories, story_views |
+| Communities | communities, community_members |
+| Messaging | conversations, conversation_members, messages |
+| Notifications | notifications, notification_preferences |
+| Jobs | jobs, job_applications |
+| Monetization | subscriptions, payments, affiliate_programs, affiliate_clicks |
+| Moderation | reports, moderation_actions |
+| System | audit_logs, media_assets |
+
+## 5.3 Core Database Schema
+
+### Users
+
+| Column | Type | Description |
+|---|---|---|
+| id | UUID | Primary key; references Supabase Auth |
+| username | VARCHAR(50) | Unique username |
+| email | VARCHAR(255) | Email |
+| role | ENUM | Application role |
+| status | ENUM | Account status |
+| created_at | TIMESTAMPTZ | Registration date |
+| updated_at | TIMESTAMPTZ | Last update |
+
+### Profiles
+
+| Column | Type | Description |
+|---|---|---|
+| user_id | UUID | User reference |
+| full_name | VARCHAR(150) | Developer name |
+| headline | VARCHAR(250) | Professional headline |
+| bio | TEXT | Profile description |
+| avatar_key | TEXT | Storage object key |
+| cover_key | TEXT | Cover image |
+| location | VARCHAR(150) | Location |
+| website_url | TEXT | Personal website |
+| github_url | TEXT | GitHub |
+| linkedin_url | TEXT | LinkedIn |
+| experience_years | DECIMAL | Experience |
+| is_verified | BOOLEAN | Verification status |
+
+### Posts
+
+| Column | Type | Description |
+|---|---|---|
+| id | UUID | Primary key |
+| user_id | UUID | Author |
+| content | TEXT | Post content |
+| post_type | ENUM | Text, image, video, article, link, poll or code |
+| visibility | ENUM | Public, followers, community or private |
+| status | ENUM | Draft, published, hidden or deleted |
+| original_post_id | UUID | Original post for repost |
+| community_id | UUID | Optional community |
+| published_at | TIMESTAMPTZ | Publication date |
+| created_at | TIMESTAMPTZ | Creation date |
+| updated_at | TIMESTAMPTZ | Update date |
+
+### Post Media
+
+| Column | Type | Description |
+|---|---|---|
+| id | UUID | Primary key |
+| post_id | UUID | Post reference |
+| media_type | VARCHAR(20) | Image, video or document |
+| storage_key | TEXT | Object storage key |
+| mime_type | VARCHAR(100) | File MIME type |
+| file_size | BIGINT | File size |
+| width | INTEGER | Media width |
+| height | INTEGER | Media height |
+| duration_seconds | INTEGER | Video duration |
+| processing_status | VARCHAR(30) | Upload processing state |
+
+### Likes
+
+- id
+- user_id
+- post_id
+- created_at
+
+Unique constraint: user_id + post_id.
+
+### Comments
+
+- id
+- post_id
+- user_id
+- parent_comment_id
+- content
+- status
+- created_at
+- updated_at
+
+### Follows
+
+- follower_id
+- following_id
+- created_at
+
+Unique constraint: follower_id + following_id.
+
+### Stories
+
+- id
+- user_id
+- media_type
+- storage_key
+- caption
+- visibility
+- expires_at
+- created_at
+
+### Notifications
+
+- id
+- recipient_id
+- actor_id
+- notification_type
+- entity_type
+- entity_id
+- is_read
+- created_at
+
+### Communities
+
+- id
+- name
+- slug
+- description
+- category
+- created_by
+- visibility
+- created_at
+
+### Messages
+
+- id
+- conversation_id
+- sender_id
+- content
+- message_type
+- created_at
+- edited_at
+
+### Jobs
+
+- id
+- posted_by
+- company_name
+- title
+- description
+- skills
+- location
+- employment_type
+- salary_min
+- salary_max
+- status
+- created_at
+
+## 5.4 Additional Database Requirements
+
+Implement the following:
+
+- UUID primary keys.
+- Foreign key relationships.
+- Unique constraints.
+- Database indexes.
+- Check constraints.
+- Soft deletion where required.
+- Created and updated timestamps.
+- Transactions for critical operations.
+- Database migration versioning.
+
+Avoid using application-maintained engagement counts as the sole source of truth. Store counters as denormalized values only when updated transactionally and periodically reconciled.
+
+## 5.5 Important Database Indexes
+
+```sql
+CREATE INDEX idx_posts_user_created
+ON posts(user_id, created_at DESC);
+
+CREATE INDEX idx_posts_published
+ON posts(status, published_at DESC);
+
+CREATE INDEX idx_comments_post
+ON comments(post_id, created_at DESC);
+
+CREATE INDEX idx_notifications_user
+ON notifications(recipient_id, is_read, created_at DESC);
+
+CREATE INDEX idx_stories_expiry
+ON stories(expires_at);
+
+CREATE INDEX idx_messages_conversation
+ON messages(conversation_id, created_at DESC);
+```
+
+Use `EXPLAIN ANALYZE` to validate query performance as data grows.
+
+# 6. Authentication Architecture
+
+## 6.1 Authentication Provider
+
+Use Supabase Auth.
+
+Supported authentication:
+
+- Email and password.
+- Google OAuth.
+- Email OTP.
+- Password reset.
+- Email verification.
+
+Phone OTP can be introduced later.
+
+## 6.2 Registration Flow
+
+1. User opens MiningWebs.
+2. User selects Register.
+3. User enters name, email and password.
+4. Supabase Auth creates the authentication account.
+5. Email verification is initiated.
+6. User verifies email.
+7. Backend creates or completes the application profile.
+8. User selects skills.
+9. User chooses username.
+10. User enters the developer dashboard.
+
+Use an idempotent profile-provisioning process so that retries do not create duplicate application profiles.
+
+## 6.3 Login Flow
+
+1. User enters credentials.
+2. Supabase Auth validates credentials.
+3. Supabase issues access and refresh tokens.
+4. Frontend maintains the authenticated session securely.
+5. Frontend sends the access token to NestJS.
+6. NestJS verifies the token using trusted Supabase signing keys or the supported official verification method.
+7. Backend extracts the verified user ID.
+8. Backend checks user status and permissions.
+9. API request is processed.
+
+## 6.4 Authentication Security
+
+- Never expose Supabase service-role keys.
+- Never trust a user ID provided by the frontend.
+- Verify JWT signatures, issuer and expiration.
+- Use secure, HTTP-only cookies where appropriate.
+- Implement refresh-token handling.
+- Rate-limit authentication endpoints.
+- Protect against CSRF where cookie-based authentication is used.
+- Handle suspended and disabled accounts.
+- Provide account recovery and logout functionality.
+
+# 7. Authorization Architecture
+
+Implement Role-Based Access Control (RBAC).
+
+## 7.1 Application Roles
+
+| Role | Permissions |
+|---|---|
+| Guest | Read public content |
+| Member | Create posts and engage |
+| Verified Developer | Verified developer status |
+| Recruiter | Publish and manage jobs |
+| Moderator | Review reported content |
+| Admin | Manage users and platform |
+| Super Admin | Full administrative access |
+
+Verification should be a separate user attribute or permission, not an automatic administrator role.
+
+## 7.2 Authorization Rules
+
+Examples:
+
+- Members can update only their own profiles.
+- Members can edit only their own posts.
+- Members can delete their own comments.
+- Members can read only permitted private content.
+- Community moderators can moderate their own communities.
+- Administrators can manage accounts according to assigned permissions.
+- Only conversation participants can access messages.
+- Recruiters can manage only their own job listings.
+
+Authorization must be checked on the backend for every protected operation.
+
+Use database-level RLS where applicable, particularly when clients can access Supabase tables directly.
+
+# 8. Frontend Architecture
+
+## 8.1 Next.js Pages
+
+### Authentication
+
+- /login
+- /register
+- /forgot-password
+- /verify-email
+
+### Main Application
+
+- /feed
+- /explore
+- /trending
+- /stories
+- /notifications
+- /messages
+- /communities
+- /jobs
+- /bookmarks
+- /settings
+
+### Developer Profiles
+
+- /profile/[username]
+- /profile/[username]/posts
+- /profile/[username]/projects
+
+### Posts
+
+- /post/[id]
+- /create-post
+
+### Administration
+
+- /admin
+- /admin/users
+- /admin/posts
+- /admin/reports
+- /admin/analytics
+- /admin/settings
+
+## 8.2 UI Components
+
+Create reusable components:
+
+- Header
+- Sidebar
+- Mobile navigation
+- Post composer
+- Post card
+- Comment section
+- Like button
+- Share button
+- Bookmark button
+- Developer profile card
+- Story carousel
+- Video player
+- Notification panel
+- Search bar
+- Community card
+- Job card
+- User suggestions
+
+## 8.3 Responsive Design
+
+The website must support:
+
+- Desktop.
+- Laptop.
+- Tablet.
+- Mobile browser.
+
+Build reusable components and keep the design compatible with a future React Native application.
+
+# 9. Backend Architecture
+
+## 9.1 NestJS Modules
+
+| Module | Responsibility |
+|---|---|
+| AuthModule | Authentication verification |
+| UsersModule | User accounts |
+| ProfilesModule | Developer profiles |
+| SkillsModule | Developer skills |
+| FollowsModule | Social connections |
+| PostsModule | Post management |
+| CommentsModule | Comments and replies |
+| LikesModule | Like operations |
+| SharesModule | Reposts and shares |
+| BookmarksModule | Saved posts |
+| StoriesModule | Stories |
+| MediaModule | Upload management |
+| FeedModule | Feed generation |
+| CommunitiesModule | Community management |
+| NotificationsModule | Notifications |
+| MessagingModule | Direct messages |
+| SearchModule | Search |
+| JobsModule | Recruitment |
+| SubscriptionsModule | Paid membership |
+| ModerationModule | Reports and content review |
+| AdminModule | Administrative operations |
+
+## 9.2 Standard Backend Module Structure
+
+```text
+posts/
+├── posts.module.ts
+├── posts.controller.ts
+├── posts.service.ts
+├── posts.repository.ts
+├── dto/
+│   ├── create-post.dto.ts
+│   ├── update-post.dto.ts
+│   └── post-query.dto.ts
+├── entities/
+└── guards/
+```
+
+Each module should have:
+
+- Controller.
+- Service.
+- DTO validation.
+- Repository or Prisma access layer.
+- Authorization checks.
+- Unit tests.
+- Integration tests.
+
+Keep business logic out of controllers.
+
+# 10. REST API Architecture
+
+Base API:
+
+`https://api.example.com/api/v1`
+
+## 10.1 Authentication
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /auth/me | Current user |
+| POST | /auth/logout | Logout |
+| POST | /auth/complete-profile | Complete onboarding |
+
+Registration, password recovery and login are handled through Supabase Auth.
+
+## 10.2 Users and Profiles
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /users/:username | Get profile |
+| PUT | /users/me | Update profile |
+| GET | /users/:id/followers | Followers |
+| GET | /users/:id/following | Following |
+| POST | /users/:id/follow | Follow |
+| DELETE | /users/:id/follow | Unfollow |
+| POST | /users/:id/block | Block |
+| DELETE | /users/:id/block | Unblock |
+
+## 10.3 Posts
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /posts | Create post |
+| GET | /posts/:id | Get post |
+| PUT | /posts/:id | Update post |
+| DELETE | /posts/:id | Delete post |
+| GET | /feed | Get feed |
+| POST | /posts/:id/like | Like |
+| DELETE | /posts/:id/like | Unlike |
+| POST | /posts/:id/comments | Comment |
+| GET | /posts/:id/comments | Get comments |
+| POST | /posts/:id/share | Share |
+| POST | /posts/:id/bookmark | Bookmark |
+
+## 10.4 Stories
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /stories | Create story |
+| GET | /stories/feed | Get story feed |
+| POST | /stories/:id/view | Record view |
+| DELETE | /stories/:id | Delete story |
+
+## 10.5 Communities
+
+- GET /communities
+- POST /communities
+- GET /communities/:id
+- POST /communities/:id/join
+- DELETE /communities/:id/join
+- GET /communities/:id/posts
+- POST /communities/:id/posts
+
+## 10.6 Messaging
+
+- GET /conversations
+- POST /conversations
+- GET /conversations/:id/messages
+- POST /conversations/:id/messages
+- POST /conversations/:id/read
+
+## 10.7 Notifications
+
+- GET /notifications
+- PATCH /notifications/:id/read
+- POST /notifications/read-all
+
+## 10.8 Jobs
+
+- GET /jobs
+- POST /jobs
+- GET /jobs/:id
+- PATCH /jobs/:id
+- DELETE /jobs/:id
+- POST /jobs/:id/apply
+- GET /jobs/:id/applications
+
+All listing endpoints should support cursor-based pagination and filtering.
+
+# 11. Feed and Recommendation Engine
+
+## 11.1 Feed Categories
+
+The application will have three main feeds:
+
+1. For You
+2. Following
+3. Trending
+
+## 11.2 Following Feed
+
+Retrieve posts from followed developers.
+
+Apply:
+
+- Published status.
+- Visibility permissions.
+- Block and mute restrictions.
+- Community membership rules.
+- Publication date.
+- Cursor pagination.
+
+## 11.3 For You Feed
+
+Recommendation signals:
+
+- Developer interests.
+- Followed communities.
+- Skills.
+- Post recency.
+- Quality of engagement.
+- Previous interactions.
+- Content relevance.
+
+Use a ranking service in the backend. Store feed candidates and cached results in Redis when useful.
+
+## 11.4 Trending Feed
+
+Use recent engagement, unique engaged users and content relevance.
+
+Exclude spam, manipulated engagement and moderated content.
+
+# 12. Media Storage Architecture
+
+## 12.1 Storage Provider
+
+Use an S3-compatible storage provider.
+
+The storage provider should support:
+
+- Object uploads.
+- Signed upload URLs.
+- Signed download URLs.
+- Multipart uploads.
+- CDN delivery.
+- Object deletion.
+
+## 12.2 Media Upload Flow
+
+1. Frontend requests an upload URL.
+2. Backend verifies the user's identity.
+3. Backend checks file size and media type.
+4. Backend generates a unique object key.
+5. Backend creates a signed upload URL.
+6. Frontend uploads directly to object storage.
+7. Frontend notifies the backend when upload completes.
+8. Backend verifies the uploaded object.
+9. Media metadata is stored in PostgreSQL.
+10. Background worker processes the file.
+11. Media becomes available for publication.
+
+## 12.3 Media Limits
+
+Suggested initial application limits:
+
+| Media | Limit |
+|---|---|
+| Avatar | 5 MB |
+| Cover image | 10 MB |
+| Post image | 10 MB |
+| Story video | 60 seconds |
+| Tutorial video | 10 minutes |
+| PDF | 20 MB |
+
+Validate actual file contents, scan uploads, remove sensitive image metadata and re-encode videos.
+
+# 13. Redis and Background Jobs
+
+## 13.1 Redis Responsibilities
+
+- Feed caching.
+- Rate limiting.
+- Online presence.
+- Temporary data.
+- Job coordination.
+- Short-lived counters.
+
+Do not use Redis as the permanent source of truth for social relationships or financial transactions.
+
+## 13.2 BullMQ Workers
+
+Create three initial worker groups:
+
+### Media Worker
+
+- Image processing.
+- Thumbnail generation.
+- Video transcoding.
+- Media validation.
+- Storage cleanup.
+
+### Notification Worker
+
+- New follower notification.
+- Like notification.
+- Comment notification.
+- Mention notification.
+- Email notifications.
+- Push notifications.
+
+### Feed Worker
+
+- Feed candidate preparation.
+- Trending calculations.
+- Feed cache updates.
+- Periodic reconciliation.
+
+Implement retry policies, dead-letter handling, job idempotency and monitoring.
+
+# 14. Real-Time Architecture
+
+Use WebSockets for real-time messaging and important notifications.
+
+Events:
+
+```text
+notification:new
+message:new
+message:read
+user:online
+user:offline
+post:commented
+post:liked
+```
+
+Requirements:
+
+- Authenticate WebSocket connections.
+- Verify conversation membership.
+- Authorize room subscriptions.
+- Handle reconnects.
+- Use Redis-backed coordination when running multiple API instances.
+- Do not expose private message content through public events.
+
+# 15. Security Architecture
+
+## 15.1 Application Security
+
+- HTTPS.
+- Secure authentication.
+- JWT verification.
+- RBAC.
+- Resource ownership validation.
+- Rate limiting.
+- Request validation.
+- XSS prevention.
+- CSRF protection where applicable.
+- SQL injection prevention.
+- Secure file uploads.
+- Secrets management.
+
+## 15.2 Data Security
+
+- Encrypted connections to PostgreSQL.
+- Encrypted backups.
+- Restricted database access.
+- Separate development and production credentials.
+- Access-controlled media.
+- Secure password recovery.
+- Audit logs.
+
+## 15.3 Moderation
+
+Create reporting functionality for:
+
+- Users.
+- Posts.
+- Comments.
+- Stories.
+- Messages.
+- Communities.
+
+Administrative actions:
+
+- Hide content.
+- Remove content.
+- Warn users.
+- Suspend accounts.
+- Ban accounts.
+- Review appeals.
+
+Maintain moderation records and administrator audit trails.
+
+## 15.4 Privacy and Compliance
+
+Before public launch, prepare:
+
+- Privacy Policy.
+- Terms of Service.
+- Community Guidelines.
+- Cookie Policy.
+- Content Reporting Policy.
+- Account Deletion Policy.
+- Data Export Process.
+- Grievance Contact.
+
+Review applicable Indian IT and data protection requirements and obtain appropriate legal advice.
+
+# 16. Server and Deployment Architecture
+
+## 16.1 Initial Infrastructure
+
+Suggested deployment:
+
+| Component | Deployment |
+|---|---|
+| Next.js | Docker container |
+| NestJS | Docker container |
+| PostgreSQL | Managed Supabase |
+| Supabase Auth | Managed service |
+| Redis | Managed Redis |
+| S3 storage | Managed object storage |
+| BullMQ | Worker container |
+| Nginx | Reverse proxy |
+| CDN | Cloudflare or equivalent |
+
+## 16.2 Initial Server Configuration
+
+Suggested starting application server:
+
+- 4 vCPU.
+- 8 GB RAM.
+- 100 GB SSD.
+- Ubuntu LTS.
+- Docker and Docker Compose.
+
+Use external managed storage for media and managed PostgreSQL initially.
+
+This is an initial deployment estimate. Actual capacity must be validated through load testing.
+
+## 16.3 Production Domain Structure
+
+Suggested domain arrangement:
+
+```text
+miningwebs.com
+www.miningwebs.com
+api.miningwebs.com
+cdn.miningwebs.com
+admin.miningwebs.com
+```
+
+If keeping the existing Blogger website, preserve it as the public technical blog and use a separate application subdomain such as:
+
+`community.miningwebs.com`
+
+The Blogger blog can direct readers to the new community.
+
+## 16.4 Deployment Pipeline
+
+1. Developer pushes code to GitHub.
+2. CI pipeline runs linting.
+3. Unit tests execute.
+4. Integration tests execute.
+5. Application builds.
+6. Docker images are created.
+7. Database migrations are checked and applied through a controlled release process.
+8. Deployment occurs.
+9. Health checks run.
+10. Monitoring verifies the release.
+
+Use GitHub Actions for CI/CD.
+
+# 17. Admin Dashboard
+
+The administration panel must provide:
+
+### User Management
+
+- View users.
+- Search users.
+- Update account status.
+- Verify developers.
+- Suspend accounts.
+
+### Content Management
+
+- View posts.
+- Review reports.
+- Hide content.
+- Delete inappropriate content.
+
+### Community Management
+
+- Create communities.
+- Manage moderators.
+- Review community reports.
+
+### Analytics
+
+- Total registered users.
+- Daily active users.
+- Monthly active users.
+- New posts.
+- Engagement.
+- Popular topics.
+- Registration trends.
+
+### Revenue
+
+- Paid memberships.
+- Subscription status.
+- Payment records.
+- Affiliate activity.
+- Sponsored content.
+
+# 18. Monetization Architecture
+
+MiningWebs will support multiple revenue streams.
+
+## 18.1 Affiliate Marketing
+
+- Software affiliate programs.
+- Hosting affiliate programs.
+- Developer tool referrals.
+- API service referrals.
+
+## 18.2 Premium Membership
+
+Proposed initial plans:
+
+| Plan | Proposed Price |
+|---|---:|
+| Free | ₹0 |
+| Pro Developer | ₹199/month |
+| Business | ₹999/month |
+
+Possible benefits:
+
+- Premium developer profile.
+- Featured projects.
+- Advanced analytics.
+- Premium learning resources.
+- Additional portfolio features.
+
+## 18.3 Job Listings
+
+Companies can pay to publish featured job opportunities.
+
+## 18.4 Marketplace
+
+Developers can sell:
+
+- Deluge scripts.
+- Zoho Creator templates.
+- CRM extensions.
+- Source-code templates.
+- Technical documentation.
+
+The platform can charge a transaction commission.
+
+## 18.5 Sponsored Content
+
+Technology companies can sponsor:
+
+- Developer tutorials.
+- Product announcements.
+- Webinars.
+- Technical events.
+
+Clearly identify sponsored content and affiliate links.
+
+# 19. Performance and Scalability
+
+Initial performance requirements:
+
+- Cursor-based pagination.
+- Database indexing.
+- Redis caching.
+- CDN media delivery.
+- Lazy-loaded images.
+- Optimized video delivery.
+- Background processing.
+- Database connection pooling.
+- API rate limiting.
+
+Future scalability:
+
+- Multiple API instances.
+- Redis-backed WebSocket scaling.
+- Dedicated worker instances.
+- Read replicas.
+- Search infrastructure.
+- Feed materialization.
+- Separate services when justified.
+
+Do not introduce all scaling components before the platform has real usage data.
+
+# 20. Development Roadmap
+
+## Phase 1 – Foundation
+
+Duration: Weeks 1–4
+
+- Repository setup.
+- Next.js application.
+- NestJS backend.
+- PostgreSQL configuration.
+- Prisma schema.
+- Supabase authentication.
+- Registration and login.
+- Developer profiles.
+- Authorization.
+
+## Phase 2 – Social Networking
+
+Duration: Weeks 5–8
+
+- Post creation.
+- Image uploads.
+- Likes.
+- Comments.
+- Shares.
+- Bookmarks.
+- Follow/unfollow.
+- Following feed.
+
+## Phase 3 – Community and Media
+
+Duration: Weeks 9–12
+
+- Stories.
+- Videos.
+- Communities.
+- Notifications.
+- Hashtags.
+- Search.
+- Trending feed.
+
+## Phase 4 – Advanced Features
+
+Duration: Weeks 13–16
+
+- Messaging.
+- Jobs.
+- Recruiter accounts.
+- Admin dashboard.
+- Moderation.
+- Analytics.
+
+## Phase 5 – Monetization and Launch
+
+Duration: Weeks 17–20
+
+- Subscription plans.
+- Payments.
+- Affiliate tracking.
+- Marketplace foundations.
+- Security testing.
+- Performance testing.
+- Production deployment.
+
+These are planning estimates for a focused implementation team, not guaranteed delivery dates.
+
+# 21. Testing Strategy
+
+## Unit Testing
+
+Test:
+
+- Authentication guards.
+- Authorization services.
+- Post creation.
+- Like/unlike.
+- Follow/unfollow.
+- Comment creation.
+- Feed ranking.
+
+## Integration Testing
+
+Test:
+
+- Supabase authentication with NestJS.
+- Prisma database operations.
+- Redis caching.
+- Object storage uploads.
+- BullMQ workers.
+- Payment webhooks.
+
+## End-to-End Testing
+
+Use Playwright for:
+
+- Registration.
+- Login.
+- Profile creation.
+- Post creation.
+- Likes and comments.
+- Following users.
+- Search.
+- Notifications.
+
+## Security Testing
+
+Test:
+
+- Unauthorized access.
+- IDOR vulnerabilities.
+- Private profile access.
+- Private messages.
+- Malicious uploads.
+- Rate limiting.
+- Payment webhook verification.
+
+# 22. MVP Scope
+
+The first public release should include:
+
+1. Registration and login.
+2. Developer profiles.
+3. Skill management.
+4. Create text posts.
+5. Image upload.
+6. Like and comment.
+7. Follow and unfollow.
+8. News feed.
+9. Search developers.
+10. Notifications.
+11. Admin dashboard.
+12. Content reporting.
+
+Move stories, video, messaging, jobs and payments into subsequent releases.
+
+# 23. Final Architecture Decision
+
+The initial MiningWebs architecture is:
+
+```text
+FRONTEND
+Next.js + React + Tailwind CSS
+
+BACKEND
+NestJS + REST APIs
+
+DATABASE
+PostgreSQL + Prisma
+
+AUTHENTICATION
+Supabase Auth
+
+CACHE
+Redis
+
+BACKGROUND JOBS
+BullMQ
+
+MEDIA
+S3-Compatible Object Storage
+
+REALTIME
+WebSockets
+
+DEPLOYMENT
+Docker + Nginx
+
+MONITORING
+Sentry + PostHog
+```
+
+**Architecture principle:** Build a secure, modular, maintainable application that can support future web and mobile clients without rewriting the business logic.
+
+---
+
+# 24. Immediate Development Priorities
+
+The first engineering deliverables should be:
+
+1. Create the GitHub monorepo.
+2. Initialize Next.js and Tailwind.
+3. Initialize NestJS.
+4. Configure Supabase Auth.
+5. Configure PostgreSQL and Prisma.
+6. Create database migrations.
+7. Implement authentication guards.
+8. Implement user and profile modules.
+9. Implement post and media modules.
+10. Build the first developer feed.
+
+**End of Technical Architecture Document**
+
+**Project:** MiningWebs Developer Social Network  
+**Version:** 1.0

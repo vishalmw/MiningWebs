@@ -1,0 +1,6 @@
+{
+  "name": "MiningWebs",
+  "description": "Developer social network for Zoho developers, software engineers, technical writers, and recruiters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
