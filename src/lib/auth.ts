@@ -33,6 +33,35 @@ function mapSupabaseUser(user: {
   };
 }
 
+/**
+ * Reads any OAuth redirect error parameters (?error=... or #error=...) returned
+ * after a Google sign-in attempt, clears them from the URL bar, and returns a
+ * readable message.
+ */
+export function consumeAuthCallbackError(): string | null {
+  if (typeof window === 'undefined') return null;
+
+  const url = new URL(window.location.href);
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+
+  const errorCode = url.searchParams.get('error') || hashParams.get('error');
+  const errorDesc =
+    url.searchParams.get('error_description') || hashParams.get('error_description');
+
+  if (!errorCode && !errorDesc) return null;
+
+  url.searchParams.delete('error');
+  url.searchParams.delete('error_code');
+  url.searchParams.delete('error_description');
+  window.history.replaceState({}, document.title, url.pathname + url.search);
+
+  const raw = (errorDesc || errorCode || 'Google sign-in failed.').replace(/\+/g, ' ');
+  if (raw.toLowerCase().includes('provider is not enabled')) {
+    return 'Google sign-in is not enabled yet in Supabase. Enable Google under Supabase Dashboard → Authentication → Providers → Google.';
+  }
+  return raw;
+}
+
 async function getAccessToken(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? null;
@@ -43,21 +72,47 @@ export function subscribeAuth(callback: (user: AuthSessionUser | null) => void):
     callback(mapSupabaseUser(data.session?.user));
   });
 
-  const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+  const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN' && typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('code') || window.location.hash.includes('access_token=')) {
+        url.searchParams.delete('code');
+        window.history.replaceState({}, document.title, url.pathname + url.search);
+      }
+    }
     callback(mapSupabaseUser(session?.user));
   });
 
   return () => sub.subscription.unsubscribe();
 }
 
+export const googleWorkspaceDomain =
+  (import.meta.env.VITE_GOOGLE_WORKSPACE_DOMAIN as string | undefined)?.trim() || '';
+
 export async function signInWithGoogleProvider(): Promise<void> {
+  const queryParams: Record<string, string> = {
+    access_type: 'offline',
+    prompt: 'select_account',
+  };
+  if (googleWorkspaceDomain) {
+    queryParams.hd = googleWorkspaceDomain;
+  }
+
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
       redirectTo: window.location.origin,
+      queryParams,
     },
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (error.message.toLowerCase().includes('provider is not enabled')) {
+      throw new Error(
+        'Google sign-in is not enabled yet in Supabase. Enable Google in Supabase Dashboard → Authentication → Providers → Google.',
+      );
+    }
+    throw new Error(error.message);
+  }
 }
 
 export async function signInWithEmailPassword(email: string, password: string): Promise<void> {

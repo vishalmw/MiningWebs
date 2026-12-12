@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
-  Bookmark,
   Briefcase,
   CheckCheck,
   Compass,
@@ -20,6 +19,7 @@ import {
 import {
   apiFetch,
   authFetch,
+  consumeAuthCallbackError,
   signOutAccount,
   subscribeAuth,
   type AuthSessionUser,
@@ -44,17 +44,13 @@ import { ProfileView } from './components/ProfileView.tsx';
 import { AdminView } from './components/AdminView.tsx';
 import { MembershipModal } from './components/MembershipModal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
+import {
+  HeroAndCapabilitiesSection,
+  ProjectInquiryAndFooter,
+} from './components/LandingPage.tsx';
+import { LegalModal, type LegalDocType } from './components/LegalModal.tsx';
 
-type NavSection =
-  | 'feed'
-  | 'explore'
-  | 'communities'
-  | 'jobs'
-  | 'bookmarks'
-  | 'notifications'
-  | 'messages'
-  | 'profile'
-  | 'admin';
+type SectionAnchor = 'overview' | 'feed' | 'communities' | 'jobs' | 'developers' | 'messages';
 
 const TRENDING_TAGS = [
   'zohocrm',
@@ -81,24 +77,32 @@ async function readJsonSafe<T = Record<string, unknown>>(res: Response): Promise
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem('mw-theme') === 'dark';
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('mw-theme') !== 'light';
   });
 
-  const [section, setSection] = useState<NavSection>('feed');
-  const [feedTab, setFeedTab] = useState<'for-you' | 'following' | 'trending'>('for-you');
+  const [activeAnchor, setActiveAnchor] = useState<SectionAnchor>('overview');
+  const [feedTab, setFeedTab] = useState<'for-you' | 'following' | 'trending' | 'bookmarks'>(
+    'for-you',
+  );
   const [activeCommunity, setActiveCommunity] = useState<CommunityItem | null>(null);
   const [activeTag, setActiveTag] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedProfileUsername, setSelectedProfileUsername] = useState<string>('arjun_zoho');
+  const [devSearchQuery, setDevSearchQuery] = useState<string>('');
   const [messagePartnerId, setMessagePartnerId] = useState<number | null>(null);
 
   const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(null);
   const [currentUser, setCurrentUser] = useState<DeveloperProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+
+  // Overlays / Modals (keep everything on one single scrollable page!)
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [composerModalOpen, setComposerModalOpen] = useState<boolean>(false);
   const [membershipOpen, setMembershipOpen] = useState<boolean>(false);
+  const [notificationsOpen, setNotificationsOpen] = useState<boolean>(false);
+  const [adminOpen, setAdminOpen] = useState<boolean>(false);
+  const [profileModalUsername, setProfileModalUsername] = useState<string | null>(null);
+  const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
 
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [loadingPosts, setLoadingPosts] = useState<boolean>(true);
@@ -134,8 +138,54 @@ export default function App() {
     }
   }, [darkMode]);
 
-  // Auth subscription (Supabase Auth)
+  // Track active section while scrolling the single page
   useEffect(() => {
+    const ids: SectionAnchor[] = ['overview', 'feed', 'communities', 'jobs', 'developers', 'messages'];
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target.id) {
+          setActiveAnchor(visible[0].target.id as SectionAnchor);
+        }
+      },
+      { rootMargin: '-20% 0px -55% 0px', threshold: [0.1, 0.25, 0.5] },
+    );
+
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  const scrollToSection = useCallback((sectionId: string, options?: { tag?: string }) => {
+    if (options?.tag) {
+      setActiveTag(options.tag);
+      setActiveCommunity(null);
+      setFeedTab('for-you');
+    }
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    if (
+      ['overview', 'feed', 'communities', 'jobs', 'developers', 'messages'].includes(sectionId)
+    ) {
+      setActiveAnchor(sectionId as SectionAnchor);
+    }
+  }, []);
+
+  // Auth subscription (Supabase Auth — Google OAuth & Email/Password)
+  useEffect(() => {
+    const callbackError = consumeAuthCallbackError();
+    if (callbackError) {
+      setErrorBanner(callbackError);
+    }
+
     const unsub = subscribeAuth(async (user) => {
       setSessionUser(user);
       if (!user) {
@@ -207,8 +257,8 @@ export default function App() {
     try {
       const res = await authFetch('/api/notifications');
       if (res.ok) {
-        const d = await res.json();
-        setNotificationsList(d.notifications || []);
+        const d = await readJsonSafe<{ notifications?: NotificationItem[] }>(res);
+        if (d) setNotificationsList(d.notifications || []);
       }
     } catch {
       // Ignore transient errors
@@ -221,15 +271,14 @@ export default function App() {
 
   // Load feed posts when filters change
   const loadFeed = useCallback(async () => {
-    if (section !== 'feed' && section !== 'bookmarks') return;
     setLoadingPosts(true);
     setErrorBanner('');
     try {
       const params = new URLSearchParams();
-      params.set('tab', section === 'bookmarks' ? 'bookmarks' : feedTab);
+      params.set('tab', feedTab);
       if (searchQuery.trim()) params.set('q', searchQuery.trim());
       if (activeTag) params.set('tag', activeTag);
-      if (activeCommunity && section === 'feed') {
+      if (activeCommunity) {
         params.set('communityId', String(activeCommunity.id));
       }
       const res = await apiFetch(`/api/feed?${params.toString()}`);
@@ -246,7 +295,7 @@ export default function App() {
     } finally {
       setLoadingPosts(false);
     }
-  }, [section, feedTab, searchQuery, activeTag, activeCommunity, sessionUser]);
+  }, [feedTab, searchQuery, activeTag, activeCommunity, sessionUser]);
 
   useEffect(() => {
     if (!authLoading) {
@@ -254,22 +303,12 @@ export default function App() {
     }
   }, [authLoading, loadFeed]);
 
-  function handleOpenAuth() {
-    setAuthModalOpen(true);
-  }
-
   async function handleSignOut() {
     await signOutAccount();
     setCurrentUser(null);
-    if (section === 'admin' || section === 'bookmarks' || section === 'notifications') {
-      setSection('feed');
-    }
+    setAdminOpen(false);
+    setNotificationsOpen(false);
     showToast('Signed out.');
-  }
-
-  function handleOpenProfile(username: string) {
-    setSelectedProfileUsername(username);
-    setSection('profile');
   }
 
   async function handleQuickFollow(dev: DeveloperProfile) {
@@ -279,8 +318,8 @@ export default function App() {
     }
     try {
       const res = await authFetch(`/api/users/${dev.id}/follow`, { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Follow failed');
+      const data = await readJsonSafe<{ following?: boolean; error?: string }>(res);
+      if (!res.ok || !data) throw new Error(data?.error || 'Follow failed');
       setDevelopers((prev) =>
         prev.map((d) =>
           d.id === dev.id
@@ -313,7 +352,7 @@ export default function App() {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'moderator';
 
   const filteredDevelopers = developers.filter((d) => {
-    const term = searchQuery.trim().toLowerCase();
+    const term = devSearchQuery.trim().toLowerCase();
     if (!term) return true;
     return (
       d.fullName.toLowerCase().includes(term) ||
@@ -323,69 +362,44 @@ export default function App() {
     );
   });
 
-  const topNavItems: { id: NavSection; label: string }[] = [
+  const topNavItems: { id: SectionAnchor; label: string }[] = [
+    { id: 'overview', label: 'Overview' },
     { id: 'feed', label: 'Feed' },
-    { id: 'explore', label: 'Explore' },
     { id: 'communities', label: 'Communities' },
     { id: 'jobs', label: 'Jobs' },
     { id: 'messages', label: 'Messages' },
   ];
 
-  const railNavItems: {
-    id: NavSection;
-    label: string;
-    icon: typeof Home;
-    count?: number;
-    adminOnly?: boolean;
-  }[] = [
-    { id: 'feed', label: 'Feed', icon: Home },
-    { id: 'explore', label: 'Explore Developers', icon: Compass },
-    { id: 'communities', label: 'Communities', icon: Users },
-    { id: 'jobs', label: 'Jobs Board', icon: Briefcase },
-    { id: 'bookmarks', label: 'Bookmarks', icon: Bookmark },
-    { id: 'notifications', label: 'Notifications', icon: Bell, count: unreadNotifCount },
-    { id: 'messages', label: 'Messages', icon: MessageSquare },
-    { id: 'profile', label: 'My Profile', icon: UserIcon },
-    { id: 'admin', label: 'Admin Console', icon: ShieldCheck, adminOnly: true },
-  ];
-
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-stone-50 dark:bg-[#0A0A0B] text-zinc-950 dark:text-zinc-100 flex flex-col">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-[#0A0A0B]/95 backdrop-blur border-b border-zinc-200 dark:border-zinc-800/90">
+        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
           {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
-            onClick={() => {
-              setActiveCommunity(null);
-              setActiveTag('');
-              setSection('feed');
-            }}
-            className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => scrollToSection('overview')}
+            className="font-display text-xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            MiningWebs
+            Miningwebs.com
           </button>
 
-          {/* Zone 2: 5 clean single-line text navigation links */}
+          {/* Zone 2: 5 clean single-line anchor links */}
           <nav
             aria-label="Primary navigation"
             className="hidden md:flex items-center gap-7 text-sm font-medium"
           >
             {topNavItems.map((item) => {
-              const active = section === item.id;
+              const active = activeAnchor === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    if (item.id === 'feed') setActiveCommunity(null);
-                    setSection(item.id);
-                  }}
+                  onClick={() => scrollToSection(item.id)}
                   className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
                     active
-                      ? 'border-blue-600 text-slate-900 dark:text-slate-50'
-                      : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      ? 'border-amber-500 dark:border-yellow-300 text-zinc-950 dark:text-yellow-300'
+                      : 'border-transparent text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
                   }`}
                 >
                   {item.label}
@@ -400,15 +414,15 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setComposerModalOpen(true)}
-                className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-4 py-2 text-xs font-semibold text-zinc-950 bg-yellow-300 hover:bg-yellow-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 New Post
               </button>
             ) : (
               <button
                 type="button"
-                onClick={handleOpenAuth}
-                className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => setAuthModalOpen(true)}
+                className="px-4 py-2 text-xs font-semibold text-zinc-950 bg-yellow-300 hover:bg-yellow-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Sign In
               </button>
@@ -417,158 +431,144 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main 1440px Three-Column Workspace Canvas */}
-      <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 flex gap-8 pb-20 lg:pb-10">
-        {/* Left Navigation Sidebar */}
-        <aside className="hidden lg:flex flex-col justify-between w-56 xl:w-60 shrink-0 py-6 sticky top-14 h-[calc(100vh-3.5rem)] border-r border-slate-200 dark:border-slate-800 pr-5">
-          <div className="space-y-1">
-            {railNavItems
-              .filter((item) => !item.adminOnly || isAdmin)
-              .map((item) => {
-                const Icon = item.icon;
-                const active =
-                  section === item.id &&
-                  (item.id !== 'profile' ||
-                    (currentUser && selectedProfileUsername === currentUser.username));
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (item.id === 'profile') {
-                        if (!currentUser) {
-                          setAuthModalOpen(true);
-                          return;
-                        }
-                        setSelectedProfileUsername(currentUser.username);
-                      }
-                      if (item.id === 'feed') setActiveCommunity(null);
-                      setSection(item.id);
-                    }}
-                    className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {typeof item.count === 'number' && item.count > 0 && (
-                      <span className="text-xs font-mono tabular-nums font-semibold">
-                        {item.count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-
-            <div className="pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 space-y-1">
-              <button
-                type="button"
-                onClick={() => setMembershipOpen(true)}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
-              >
-                <Crown className="w-4 h-4 shrink-0" />
-                <span>Membership Plans</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
-              >
-                {darkMode ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
-                <span>{darkMode ? 'Light Theme' : 'Dark Theme'}</span>
-              </button>
-            </div>
+      {/* Global Error Banner */}
+      {errorBanner && (
+        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
+            <span>{errorBanner}</span>
+            <button
+              type="button"
+              onClick={() => setErrorBanner('')}
+              className="text-red-500 hover:text-red-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
+        </div>
+      )}
 
-          {/* Account footer */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
-            {currentUser ? (
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenProfile(currentUser.username)}
-                  className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-                >
-                  <Avatar src={currentUser.avatarUrl} name={currentUser.fullName} size="sm" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {currentUser.fullName}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      @{currentUser.username}
-                    </div>
+      {/* SINGLE CONTINUOUS PAGE MAIN FLOW */}
+      <main className="flex-1">
+        {/* 1. HERO + STATS + CAPABILITIES BENTO */}
+        <HeroAndCapabilitiesSection
+          currentUser={currentUser}
+          developersCount={developers.length}
+          postsCount={posts.length}
+          communitiesCount={communities.length}
+          jobsCount={jobs.length}
+          onScrollTo={scrollToSection}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onToast={showToast}
+        />
+
+        {/* Signed-in Account Utility Bar (below hero, keeps header strictly 3-zone) */}
+        {currentUser && (
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pb-6">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar src={currentUser.avatarUrl} name={currentUser.fullName} size="sm" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-100 truncate">
+                    Signed in as {currentUser.fullName} (@{currentUser.username})
                   </div>
+                  <div className="text-[11px] text-zinc-500 truncate">{currentUser.headline}</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setProfileModalUsername(currentUser.username)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:border-yellow-400 dark:hover:border-yellow-300 cursor-pointer whitespace-nowrap"
+                >
+                  <UserIcon className="w-3.5 h-3.5" />
+                  My Profile
                 </button>
                 <button
                   type="button"
-                  title="Sign out"
-                  aria-label="Sign out"
+                  onClick={() => setNotificationsOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:border-yellow-400 dark:hover:border-yellow-300 cursor-pointer whitespace-nowrap"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  Notifications{unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ''}
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:border-yellow-400 dark:hover:border-yellow-300 cursor-pointer whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Admin
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDarkMode((d) => !d)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:border-yellow-400 dark:hover:border-yellow-300 cursor-pointer whitespace-nowrap"
+                >
+                  {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                  {darkMode ? 'Light' : 'Black'}
+                </button>
+                <button
+                  type="button"
                   onClick={handleSignOut}
-                  className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer whitespace-nowrap"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign Out
                 </button>
               </div>
-            ) : (
-              <div className="space-y-2">
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Join Zoho developers and software engineers sharing scripts, architecture, and jobs.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleOpenAuth}
-                  className="w-full py-2 px-3 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 cursor-pointer"
-                >
-                  Sign In / Register
-                </button>
-              </div>
-            )}
-          </div>
-        </aside>
-
-        {/* Main Center Viewport */}
-        <main className="flex-1 min-w-0 py-6">
-          {errorBanner && (
-            <div className="mb-5 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
-              <span>{errorBanner}</span>
-              <button
-                type="button"
-                onClick={() => setErrorBanner('')}
-                className="text-red-500 hover:text-red-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* FEED VIEW */}
-          {section === 'feed' && (
-            <div className="space-y-6">
+        {/* 2. DEVELOPER FEED & CODE STREAM SECTION */}
+        <section
+          id="feed"
+          className="scroll-mt-16 max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-16 border-t border-zinc-200 dark:border-zinc-900"
+        >
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-8 border-b border-zinc-200 dark:border-zinc-800 mb-8">
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-amber-700 dark:text-yellow-300">
+                Live Developer Stream
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
+                Code Snippets, CRM Architecture &amp; Engineering Feed
+              </h2>
+            </div>
+
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search posts, Deluge, CRM, APIs..."
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#121215] text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-yellow-300"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+            {/* Main Feed Column */}
+            <div className="xl:col-span-8 space-y-6 min-w-0">
               {activeCommunity ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-800">
                   <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      Community Feed · {activeCommunity.category}
+                    <div className="text-xs text-amber-700 dark:text-yellow-300 font-medium">
+                      Filtered Community · {activeCommunity.category}
                     </div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-50 mt-0.5">
+                    <h3 className="text-xl font-bold text-zinc-950 dark:text-zinc-50 mt-0.5">
                       {activeCommunity.name}
-                    </h1>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                      {activeCommunity.description}
-                    </p>
+                    </h3>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveCommunity(null)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                   >
                     <X className="w-3.5 h-3.5" />
-                    Back to All Posts
+                    Show All Posts
                   </button>
                 </div>
               ) : (
@@ -580,7 +580,7 @@ export default function App() {
                     setStories((prev) => [story, ...prev]);
                     showToast('24-hour developer story published.');
                   }}
-                  onOpenProfile={handleOpenProfile}
+                  onOpenProfile={(username) => setProfileModalUsername(username)}
                 />
               )}
 
@@ -591,25 +591,26 @@ export default function App() {
                 onRequireAuth={() => setAuthModalOpen(true)}
                 onPostCreated={(post) => {
                   setPosts((prev) => [post, ...prev]);
-                  showToast('Post published to MiningWebs.');
+                  showToast('Post published to Miningwebs.com.');
                 }}
               />
 
-              {/* Feed Category Tabs & Active Filter Indicator */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-b border-slate-200 dark:border-slate-800 pb-3">
-                <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+              {/* Feed Tabs & Active Filters */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-zinc-100 dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800">
                   {(
                     [
                       { id: 'for-you', label: 'For You' },
                       { id: 'following', label: 'Following' },
                       { id: 'trending', label: 'Trending' },
+                      { id: 'bookmarks', label: 'Saved' },
                     ] as const
                   ).map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => {
-                        if (t.id === 'following' && !currentUser) {
+                        if ((t.id === 'following' || t.id === 'bookmarks') && !currentUser) {
                           setAuthModalOpen(true);
                           return;
                         }
@@ -617,8 +618,8 @@ export default function App() {
                       }}
                       className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                         feedTab === t.id
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          ? 'bg-yellow-300 text-zinc-950'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
                       }`}
                     >
                       {t.label}
@@ -627,12 +628,12 @@ export default function App() {
                 </div>
 
                 {(activeTag || searchQuery.trim()) && (
-                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                  <div className="flex items-center gap-2 text-xs">
                     {activeTag && (
                       <button
                         type="button"
                         onClick={() => setActiveTag('')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-medium cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-yellow-300/20 text-amber-800 dark:text-yellow-300 font-medium cursor-pointer"
                       >
                         #{activeTag} <X className="w-3 h-3" />
                       </button>
@@ -641,7 +642,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-medium cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-medium cursor-pointer"
                       >
                         Search: {searchQuery.trim()} <X className="w-3 h-3" />
                       </button>
@@ -650,37 +651,23 @@ export default function App() {
                 )}
               </div>
 
-              {/* Feed Stream */}
               {loadingPosts ? (
-                <div className="space-y-6 pt-2">
+                <div className="space-y-4">
                   {[1, 2, 3].map((i) => (
                     <div
                       key={i}
-                      className="h-36 rounded-xl bg-slate-200/60 dark:bg-slate-900 animate-pulse"
+                      className="h-36 rounded-xl bg-zinc-200/70 dark:bg-zinc-900 animate-pulse"
                     />
                   ))}
                 </div>
               ) : posts.length === 0 ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {feedTab === 'following'
-                      ? 'Follow developers to build your personalized Following stream.'
-                      : 'No posts match the current filter.'}
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] p-10 text-center space-y-2">
+                  <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-100">
+                    No posts match the current filter.
                   </p>
-                  <p className="text-xs text-slate-500">
-                    {feedTab === 'following'
-                      ? 'Discover verified Zoho and full-stack engineers in Explore Developers.'
-                      : 'Clear your tag or search filter, or publish the first post.'}
+                  <p className="text-xs text-zinc-500">
+                    Clear your tag or search filter, or publish a new post above.
                   </p>
-                  {feedTab === 'following' && (
-                    <button
-                      type="button"
-                      onClick={() => setSection('explore')}
-                      className="mt-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
-                    >
-                      Explore Developers
-                    </button>
-                  )}
                 </div>
               ) : (
                 <div>
@@ -690,16 +677,17 @@ export default function App() {
                       post={post}
                       currentUser={currentUser}
                       onRequireAuth={() => setAuthModalOpen(true)}
-                      onOpenProfile={handleOpenProfile}
-                      onSelectTag={(tag) => {
-                        setActiveTag(tag);
-                        setSection('feed');
+                      onOpenProfile={(username) => setProfileModalUsername(username)}
+                      onSelectTag={(tag) => setActiveTag(tag)}
+                      onPostUpdated={(id, patch) => {
+                        if (feedTab === 'bookmarks' && patch.bookmarkedByMe === false) {
+                          setPosts((prev) => prev.filter((p) => p.id !== id));
+                        } else {
+                          setPosts((prev) =>
+                            prev.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+                          );
+                        }
                       }}
-                      onPostUpdated={(id, patch) =>
-                        setPosts((prev) =>
-                          prev.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-                        )
-                      }
                       onPostDeleted={(id) =>
                         setPosts((prev) => prev.filter((p) => p.id !== id))
                       }
@@ -709,512 +697,311 @@ export default function App() {
                 </div>
               )}
             </div>
-          )}
 
-          {/* EXPLORE DEVELOPERS VIEW */}
-          {section === 'explore' && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
-                <div>
-                  <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                    Explore Developers
-                  </h1>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                    Connect with Zoho CRM architects, Deluge engineers, technical writers, and recruiters.
-                  </p>
-                </div>
-                <div className="relative w-full sm:w-64">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search name, @handle, skill..."
-                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-              </div>
-
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 border-b border-slate-200 dark:border-slate-800">
-                {filteredDevelopers.map((dev) => (
-                  <div
-                    key={dev.id}
-                    className="py-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
-                  >
-                    <div className="flex items-start gap-3.5 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenProfile(dev.username)}
-                        className="cursor-pointer shrink-0"
-                      >
-                        <Avatar src={dev.avatarUrl} name={dev.fullName} size="lg" />
-                      </button>
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenProfile(dev.username)}
-                            className="text-base font-bold text-slate-900 dark:text-slate-50 hover:underline cursor-pointer"
-                          >
-                            {dev.fullName}
-                          </button>
-                          {dev.isVerified && <VerifiedIcon className="w-4 h-4" />}
-                          <span className="text-xs text-slate-500">@{dev.username}</span>
-                        </div>
-                        <p className="text-sm text-slate-700 dark:text-slate-300">{dev.headline}</p>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center flex-wrap gap-1.5">
-                          {dev.location && <span>{dev.location}</span>}
-                          {dev.location && <span aria-hidden="true">·</span>}
-                          <span className="tabular-nums">{dev.followerCount} followers</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">{dev.postCount} posts</span>
-                        </div>
-                        {dev.skills.length > 0 && (
-                          <div className="text-xs text-slate-600 dark:text-slate-400 pt-1">
-                            {dev.skills.join(' · ')}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {(!currentUser || currentUser.id !== dev.id) && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!currentUser) {
-                              setAuthModalOpen(true);
-                              return;
-                            }
-                            setMessagePartnerId(dev.id);
-                            setSection('messages');
-                          }}
-                          className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-                        >
-                          Message
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleQuickFollow(dev)}
-                          className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                            dev.isFollowing
-                              ? 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                              : 'bg-blue-600 hover:bg-blue-700 text-white'
-                          }`}
-                        >
-                          {dev.isFollowing ? 'Following' : 'Follow'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* COMMUNITIES VIEW */}
-          {section === 'communities' && (
-            <CommunitiesView
-              communities={communities}
-              currentUser={currentUser}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onCommunityCreated={(c) => setCommunities((prev) => [c, ...prev])}
-              onToggleJoin={(id, joined) =>
-                setCommunities((prev) =>
-                  prev.map((c) =>
-                    c.id === id
-                      ? {
-                          ...c,
-                          isMember: joined,
-                          memberCount: Math.max(0, c.memberCount + (joined ? 1 : -1)),
-                        }
-                      : c,
-                  ),
-                )
-              }
-              onOpenCommunityFeed={(c) => {
-                setActiveCommunity(c);
-                setSection('feed');
-              }}
-              onToast={showToast}
-            />
-          )}
-
-          {/* JOBS VIEW */}
-          {section === 'jobs' && (
-            <JobsView
-              jobs={jobs}
-              currentUser={currentUser}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onJobCreated={(j) => setJobs((prev) => [j, ...prev])}
-              onJobApplied={(jobId) =>
-                setJobs((prev) =>
-                  prev.map((j) =>
-                    j.id === jobId
-                      ? { ...j, hasApplied: true, applicationCount: j.applicationCount + 1 }
-                      : j,
-                  ),
-                )
-              }
-              onOpenProfile={handleOpenProfile}
-              onToast={showToast}
-            />
-          )}
-
-          {/* BOOKMARKS VIEW */}
-          {section === 'bookmarks' && (
-            <div className="space-y-6">
-              <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                  Saved Bookmarks
-                </h1>
-                <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                  Reference code snippets and architecture notes saved for later.
-                </p>
-              </div>
-              {!currentUser ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Sign in to access your saved posts and scripts.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleOpenAuth}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
-                  >
-                    Sign In
-                  </button>
-                </div>
-              ) : loadingPosts ? (
-                <div className="py-8 text-sm text-slate-500">Loading saved posts...</div>
-              ) : posts.length === 0 ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    No bookmarks yet.
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Click Save on any post in the feed to keep it in your reference library.
-                  </p>
-                </div>
-              ) : (
-                posts.map((post) => (
-                  <PostCard
-                    key={post.id}
-                    post={post}
-                    currentUser={currentUser}
-                    onRequireAuth={() => setAuthModalOpen(true)}
-                    onOpenProfile={handleOpenProfile}
-                    onSelectTag={(tag) => {
-                      setActiveTag(tag);
-                      setSection('feed');
-                    }}
-                    onPostUpdated={(id, patch) => {
-                      if (patch.bookmarkedByMe === false) {
-                        setPosts((prev) => prev.filter((p) => p.id !== id));
-                      } else {
-                        setPosts((prev) =>
-                          prev.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-                        );
-                      }
-                    }}
-                    onPostDeleted={(id) =>
-                      setPosts((prev) => prev.filter((p) => p.id !== id))
-                    }
-                    onToast={showToast}
-                  />
-                ))
-              )}
-            </div>
-          )}
-
-          {/* NOTIFICATIONS VIEW */}
-          {section === 'notifications' && (
-            <div className="space-y-5">
-              <div className="flex items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-                <div>
-                  <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                    Notifications
-                  </h1>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                    Likes, technical replies, new followers, and job applications.
-                  </p>
-                </div>
-                {currentUser && unreadNotifCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleMarkNotificationsRead}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    <CheckCheck className="w-4 h-4" />
-                    Mark all read
-                  </button>
-                )}
-              </div>
-
-              {!currentUser ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Sign in to view your notifications.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleOpenAuth}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
-                  >
-                    Sign In
-                  </button>
-                </div>
-              ) : notificationsList.length === 0 ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500">
-                  You are all caught up. Activity from peers will appear here.
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-200 dark:divide-slate-800 border-b border-slate-200 dark:border-slate-800">
-                  {notificationsList.map((n) => (
-                    <div
-                      key={n.id}
-                      className={`py-4 px-3 flex items-start gap-3 ${
-                        n.isRead ? '' : 'bg-blue-50/40 dark:bg-blue-950/20'
+            {/* Right Context Rail for Feed */}
+            <aside className="xl:col-span-4 space-y-7 xl:border-l border-zinc-200 dark:border-zinc-800 xl:pl-8">
+              {/* Trending Topics */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold text-zinc-950 dark:text-zinc-100">
+                  Trending Topics
+                </h3>
+                <div className="flex flex-wrap gap-x-3.5 gap-y-2 text-xs">
+                  {TRENDING_TAGS.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setActiveTag(activeTag === tag ? '' : tag)}
+                      className={`cursor-pointer transition-colors ${
+                        activeTag === tag
+                          ? 'text-amber-700 dark:text-yellow-300 font-semibold underline'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-amber-700 dark:hover:text-yellow-300'
                       }`}
                     >
-                      <Avatar
-                        src={n.actor?.avatarUrl}
-                        name={n.actor?.fullName || 'MiningWebs'}
-                        size="sm"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm text-slate-800 dark:text-slate-200">{n.message}</p>
-                        <div className="text-xs text-slate-500 mt-1">
-                          {formatRelativeTime(n.createdAt)}
-                          {!n.isRead && ' · Unread'}
-                        </div>
-                      </div>
-                    </div>
+                      #{tag}
+                    </button>
                   ))}
                 </div>
-              )}
-            </div>
-          )}
+              </div>
 
-          {/* MESSAGES VIEW */}
-          {section === 'messages' && (
-            <MessagesView
-              currentUser={currentUser}
-              developers={developers}
-              initialPartnerId={messagePartnerId}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onToast={showToast}
-            />
-          )}
-
-          {/* PROFILE VIEW */}
-          {section === 'profile' && (
-            <ProfileView
-              username={selectedProfileUsername}
-              currentUser={currentUser}
-              availableSkills={skillsList}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onUserUpdated={(updated) => {
-                setCurrentUser(updated);
-                setSelectedProfileUsername(updated.username);
-                loadWorkspaceData();
-              }}
-              onOpenProfile={handleOpenProfile}
-              onOpenMessagesWith={(partnerId) => {
-                setMessagePartnerId(partnerId);
-                setSection('messages');
-              }}
-              onSelectTag={(tag) => {
-                setActiveTag(tag);
-                setSection('feed');
-              }}
-              onToast={showToast}
-            />
-          )}
-
-          {/* ADMIN VIEW */}
-          {section === 'admin' && (
-            <AdminView
-              currentUser={currentUser}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onOpenProfile={handleOpenProfile}
-              onToast={showToast}
-            />
-          )}
-        </main>
-
-        {/* Right Context Rail (Feed & Explore) */}
-        {(section === 'feed' || section === 'explore') && (
-          <aside className="hidden xl:block w-72 shrink-0 py-6 space-y-7 border-l border-slate-200 dark:border-slate-800 pl-6">
-            {/* Search */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search posts, Deluge, devs..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-
-            {/* Trending Topics */}
-            <div className="space-y-2.5">
-              <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Trending Topics
-              </h2>
-              <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs">
-                {TRENDING_TAGS.map((tag) => (
+              {/* Active Communities Quick Jump */}
+              <div className="space-y-3 pt-5 border-t border-zinc-200 dark:border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-zinc-950 dark:text-zinc-100">
+                    Top Communities
+                  </h3>
                   <button
-                    key={tag}
                     type="button"
-                    onClick={() => {
-                      setActiveTag(activeTag === tag ? '' : tag);
-                      setSection('feed');
-                    }}
-                    className={`cursor-pointer transition-colors ${
-                      activeTag === tag
-                        ? 'text-blue-600 dark:text-blue-400 font-semibold underline'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
-                    }`}
+                    onClick={() => scrollToSection('communities')}
+                    className="text-xs text-amber-700 dark:text-yellow-300 hover:underline cursor-pointer"
                   >
-                    #{tag}
+                    See all
                   </button>
-                ))}
+                </div>
+                <div className="space-y-3">
+                  {communities.slice(0, 4).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveCommunity(c);
+                        setFeedTab('for-you');
+                      }}
+                      className="block w-full text-left group cursor-pointer"
+                    >
+                      <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 group-hover:text-amber-700 dark:group-hover:text-yellow-300 truncate">
+                        {c.name}
+                      </div>
+                      <div className="text-[11px] text-zinc-500 tabular-nums">
+                        {c.memberCount} members · {c.postCount} posts
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Membership & Theme Quick Controls */}
+              <div className="space-y-3 pt-5 border-t border-zinc-200 dark:border-zinc-800">
+                <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-100">
+                  Miningwebs.com Pro &amp; Recruiter
+                </div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Featured CRM &amp; SaaS developer portfolios, Deluge blueprint packs, and verified hiring tools from
+                  ₹199/month.
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setMembershipOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-yellow-300 hover:underline cursor-pointer"
+                  >
+                    <Crown className="w-3.5 h-3.5" />
+                    Compare plans
+                  </button>
+                  <span className="text-zinc-500" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDarkMode((d) => !d)}
+                    className="text-xs text-zinc-500 hover:text-zinc-950 dark:hover:text-zinc-200 cursor-pointer"
+                  >
+                    {darkMode ? 'Light mode' : 'Black & Yellow mode'}
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        {/* 3. COMMUNITIES SECTION */}
+        <section
+          id="communities"
+          className="scroll-mt-16 max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-16 border-t border-zinc-200 dark:border-zinc-900"
+        >
+          <CommunitiesView
+            communities={communities}
+            currentUser={currentUser}
+            onRequireAuth={() => setAuthModalOpen(true)}
+            onCommunityCreated={(c) => setCommunities((prev) => [c, ...prev])}
+            onToggleJoin={(id, joined) =>
+              setCommunities((prev) =>
+                prev.map((c) =>
+                  c.id === id
+                    ? {
+                        ...c,
+                        isMember: joined,
+                        memberCount: Math.max(0, c.memberCount + (joined ? 1 : -1)),
+                      }
+                    : c,
+                ),
+              )
+            }
+            onOpenCommunityFeed={(c) => {
+              setActiveCommunity(c);
+              setFeedTab('for-you');
+              scrollToSection('feed');
+            }}
+            onToast={showToast}
+          />
+        </section>
+
+        {/* 4. JOBS & FREELANCE BOARD SECTION */}
+        <section
+          id="jobs"
+          className="scroll-mt-16 max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-16 border-t border-zinc-200 dark:border-zinc-900"
+        >
+          <JobsView
+            jobs={jobs}
+            currentUser={currentUser}
+            onRequireAuth={() => setAuthModalOpen(true)}
+            onJobCreated={(j) => setJobs((prev) => [j, ...prev])}
+            onJobApplied={(jobId) =>
+              setJobs((prev) =>
+                prev.map((j) =>
+                  j.id === jobId
+                    ? { ...j, hasApplied: true, applicationCount: j.applicationCount + 1 }
+                    : j,
+                ),
+              )
+            }
+            onOpenProfile={(username) => setProfileModalUsername(username)}
+            onToast={showToast}
+          />
+        </section>
+
+        {/* 5. VERIFIED DEVELOPERS DIRECTORY SECTION */}
+        <section
+          id="developers"
+          className="scroll-mt-16 max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-16 border-t border-zinc-200 dark:border-zinc-900"
+        >
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
+              <div>
+                <div className="text-xs font-medium text-amber-700 dark:text-yellow-300">
+                  Developer Directory
+                </div>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950 dark:text-zinc-50 mt-1">
+                  Verified Coders, CRM Architects &amp; SaaS Builders
+                </h2>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={devSearchQuery}
+                  onChange={(e) => setDevSearchQuery(e.target.value)}
+                  placeholder="Search name, @handle, skill..."
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#121215] text-zinc-950 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-yellow-300"
+                />
               </div>
             </div>
 
-            {/* Suggested Developers */}
-            <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  Zoho & Software Builders
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setSection('explore')}
-                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {filteredDevelopers.map((dev) => (
+                <div
+                  key={dev.id}
+                  className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4"
                 >
-                  See all
-                </button>
-              </div>
-              <div className="space-y-3.5">
-                {developers
-                  .filter((d) => !currentUser || d.id !== currentUser.id)
-                  .slice(0, 4)
-                  .map((dev) => (
-                    <div key={dev.id} className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setProfileModalUsername(dev.username)}
+                      className="cursor-pointer shrink-0"
+                    >
+                      <Avatar src={dev.avatarUrl} name={dev.fullName} size="lg" />
+                    </button>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setProfileModalUsername(dev.username)}
+                          className="text-base font-bold text-zinc-950 dark:text-zinc-50 hover:text-amber-700 dark:hover:text-yellow-300 cursor-pointer"
+                        >
+                          {dev.fullName}
+                        </button>
+                        {dev.isVerified && <VerifiedIcon className="w-4 h-4" />}
+                        <span className="text-xs text-zinc-500">@{dev.username}</span>
+                      </div>
+                      <p className="text-sm text-zinc-700 dark:text-zinc-300">{dev.headline}</p>
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center flex-wrap gap-1.5">
+                        {dev.location && <span>{dev.location}</span>}
+                        {dev.location && <span aria-hidden="true">·</span>}
+                        <span className="tabular-nums">{dev.followerCount} followers</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{dev.postCount} posts</span>
+                      </div>
+                      {dev.skills.length > 0 && (
+                        <div className="text-xs text-zinc-500 dark:text-zinc-400 pt-1">
+                          {dev.skills.join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {(!currentUser || currentUser.id !== dev.id) && (
+                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800/80">
                       <button
                         type="button"
-                        onClick={() => handleOpenProfile(dev.username)}
-                        className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                        onClick={() => {
+                          if (!currentUser) {
+                            setAuthModalOpen(true);
+                            return;
+                          }
+                          setMessagePartnerId(dev.id);
+                          scrollToSection('messages');
+                        }}
+                        className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:border-yellow-400 dark:hover:border-yellow-300 cursor-pointer whitespace-nowrap"
                       >
-                        <Avatar src={dev.avatarUrl} name={dev.fullName} size="sm" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate flex items-center gap-1">
-                            <span className="truncate">{dev.fullName}</span>
-                            {dev.isVerified && <VerifiedIcon className="w-3.5 h-3.5" />}
-                          </div>
-                          <div className="text-[11px] text-slate-500 truncate">
-                            @{dev.username}
-                          </div>
-                        </div>
+                        Message
                       </button>
                       <button
                         type="button"
                         onClick={() => handleQuickFollow(dev)}
-                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer shrink-0 whitespace-nowrap ${
+                        className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                           dev.isFollowing
-                            ? 'border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                            : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                            ? 'border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
+                            : 'bg-yellow-300 hover:bg-yellow-200 text-zinc-950'
                         }`}
                       >
                         {dev.isFollowing ? 'Following' : 'Follow'}
                       </button>
                     </div>
-                  ))}
-              </div>
+                  )}
+                </div>
+              ))}
             </div>
+          </div>
+        </section>
 
-            {/* Active Communities */}
-            <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  Communities
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setSection('communities')}
-                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  Browse
-                </button>
-              </div>
-              <div className="space-y-2.5">
-                {communities.slice(0, 3).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveCommunity(c);
-                      setSection('feed');
-                    }}
-                    className="block w-full text-left group cursor-pointer"
-                  >
-                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
-                      {c.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 tabular-nums">
-                      {c.memberCount} members · {c.postCount} posts
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
+        {/* 6. DIRECT MESSAGES SECTION */}
+        <section
+          id="messages"
+          className="scroll-mt-16 max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-16 border-t border-zinc-200 dark:border-zinc-900"
+        >
+          <MessagesView
+            currentUser={currentUser}
+            developers={developers}
+            initialPartnerId={messagePartnerId}
+            onRequireAuth={() => setAuthModalOpen(true)}
+            onToast={showToast}
+          />
+        </section>
 
-            {/* Membership CTA */}
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                MiningWebs Pro Developer
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Featured portfolios, Deluge template marketplace, and analytics from ₹199/month.
-              </p>
-              <button
-                type="button"
-                onClick={() => setMembershipOpen(true)}
-                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                Compare plans
-              </button>
-            </div>
-          </aside>
-        )}
-      </div>
+        {/* 7. PROJECT INQUIRY + QUIET FOOTER WITH PRIVACY & TERMS POLICIES */}
+        <ProjectInquiryAndFooter
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode((d) => !d)}
+          onScrollTo={scrollToSection}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenMembership={() => setMembershipOpen(true)}
+          onOpenLegal={(doc) => setLegalDoc(doc)}
+          onToast={showToast}
+        />
+      </main>
 
-      {/* Compact Mobile Bottom Navigation (<= 56px, well within 15% mobile sticky cap) */}
+      {/* Compact Mobile Bottom Navigation (<= 56px, smooth-scrolls single page) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex items-center justify-around px-2"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white dark:bg-[#0A0A0B] border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-around px-2"
       >
         {(
           [
-            { id: 'feed', label: 'Feed', icon: Home },
-            { id: 'explore', label: 'Explore', icon: Compass },
+            { id: 'overview', label: 'Home', icon: Home },
+            { id: 'feed', label: 'Feed', icon: Compass },
             { id: 'communities', label: 'Hubs', icon: Users },
             { id: 'jobs', label: 'Jobs', icon: Briefcase },
             { id: 'messages', label: 'Chat', icon: MessageSquare },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
-          const active = section === item.id;
+          const active = activeAnchor === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setSection(item.id)}
+              onClick={() => scrollToSection(item.id)}
               className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-[11px] font-medium cursor-pointer ${
-                active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'
+                active ? 'text-amber-700 dark:text-yellow-300' : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -1224,7 +1011,7 @@ export default function App() {
         })}
       </nav>
 
-      {/* Sign-in / Register Modal (Supabase Email + Google OAuth) */}
+      {/* MODAL OVERLAYS (keep entire site single-page without route jumps) */}
       {authModalOpen && (
         <AuthModal
           onClose={() => setAuthModalOpen(false)}
@@ -1232,10 +1019,9 @@ export default function App() {
         />
       )}
 
-      {/* New Post Modal */}
       {composerModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setComposerModalOpen(false)}
         >
           <div className="w-full max-w-2xl" onClick={(e) => e.stopPropagation()}>
@@ -1249,8 +1035,9 @@ export default function App() {
               }}
               onPostCreated={(post) => {
                 setPosts((prev) => [post, ...prev]);
-                setSection('feed');
-                showToast('Post published to MiningWebs.');
+                setComposerModalOpen(false);
+                scrollToSection('feed');
+                showToast('Post published to Miningwebs.com.');
               }}
               onClose={() => setComposerModalOpen(false)}
             />
@@ -1258,7 +1045,147 @@ export default function App() {
         </div>
       )}
 
-      {/* Membership Plans Modal */}
+      {profileModalUsername && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setProfileModalUsername(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 p-6 relative"
+          >
+            <button
+              type="button"
+              onClick={() => setProfileModalUsername(null)}
+              aria-label="Close developer profile"
+              className="absolute top-4 right-4 z-10 p-2 rounded-lg bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-yellow-300 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <ProfileView
+              username={profileModalUsername}
+              currentUser={currentUser}
+              availableSkills={skillsList}
+              onRequireAuth={() => {
+                setProfileModalUsername(null);
+                setAuthModalOpen(true);
+              }}
+              onUserUpdated={(updated) => {
+                setCurrentUser(updated);
+                setProfileModalUsername(updated.username);
+                loadWorkspaceData();
+              }}
+              onOpenProfile={(u) => setProfileModalUsername(u)}
+              onOpenMessagesWith={(partnerId) => {
+                setProfileModalUsername(null);
+                setMessagePartnerId(partnerId);
+                scrollToSection('messages');
+              }}
+              onSelectTag={(tag) => {
+                setProfileModalUsername(null);
+                scrollToSection('feed', { tag });
+              }}
+              onToast={showToast}
+            />
+          </div>
+        </div>
+      )}
+
+      {notificationsOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setNotificationsOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[80vh] flex flex-col rounded-2xl bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-zinc-950 dark:text-zinc-100">Notifications</h2>
+              <div className="flex items-center gap-3">
+                {unreadNotifCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleMarkNotificationsRead}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-yellow-300 hover:underline cursor-pointer"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    Mark all read
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen(false)}
+                  aria-label="Close notifications"
+                  className="p-1 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-zinc-200 dark:divide-zinc-800">
+              {notificationsList.length === 0 ? (
+                <div className="p-8 text-center text-xs text-zinc-500">
+                  You are all caught up. Activity from peers will appear here.
+                </div>
+              ) : (
+                notificationsList.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`p-4 flex items-start gap-3 ${
+                      n.isRead ? '' : 'bg-yellow-300/10'
+                    }`}
+                  >
+                    <Avatar
+                      src={n.actor?.avatarUrl}
+                      name={n.actor?.fullName || 'Miningwebs.com'}
+                      size="sm"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs text-zinc-800 dark:text-zinc-200">{n.message}</p>
+                      <div className="text-[11px] text-zinc-500 mt-1">
+                        {formatRelativeTime(n.createdAt)}
+                        {!n.isRead && ' · Unread'}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {adminOpen && isAdmin && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setAdminOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 p-6 relative"
+          >
+            <button
+              type="button"
+              onClick={() => setAdminOpen(false)}
+              aria-label="Close admin console"
+              className="absolute top-4 right-4 p-2 rounded-lg bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-yellow-300 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <AdminView
+              currentUser={currentUser}
+              onRequireAuth={() => setAuthModalOpen(true)}
+              onOpenProfile={(u) => {
+                setAdminOpen(false);
+                setProfileModalUsername(u);
+              }}
+              onToast={showToast}
+            />
+          </div>
+        </div>
+      )}
+
       {membershipOpen && (
         <MembershipModal
           currentUser={currentUser}
@@ -1272,11 +1199,18 @@ export default function App() {
         />
       )}
 
-      {/* Subtle Toast */}
+      {legalDoc && (
+        <LegalModal
+          activeDoc={legalDoc}
+          onChangeDoc={(doc) => setLegalDoc(doc)}
+          onClose={() => setLegalDoc(null)}
+        />
+      )}
+
       {toast && (
         <div
           role="status"
-          className="fixed bottom-16 lg:bottom-6 right-4 sm:right-6 z-50 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-4 py-2.5 text-xs font-medium shadow-lg"
+          className="fixed bottom-16 lg:bottom-6 right-4 sm:right-6 z-50 rounded-lg bg-yellow-300 text-zinc-950 px-4 py-2.5 text-xs font-semibold shadow-lg"
         >
           {toast}
         </div>
